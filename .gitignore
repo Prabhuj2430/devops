@@ -13,3 +13,4 @@ __pycache__/
 apps/store-web/node_modules/
 apps/store-web/dist/
 apps/store-web/coverage/
+apps/store-services/.sonar/
