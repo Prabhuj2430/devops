@@ -89,7 +89,12 @@ def main():
         def get_json(self, path):
             with http.open(self.base_url + path, timeout=5) as response:
                 self.assertEqual(response.status, 200)
-                self.assertIn("application/json", response.headers.get("Content-Type", ""))
+                media_type = response.headers.get_content_type()
+                self.assertTrue(
+                    media_type == "application/json"
+                    or (media_type.startswith("application/") and media_type.endswith("+json")),
+                    f"Expected a JSON response, got {media_type}",
+                )
                 return json.load(response)
 
         def assert_greeting(self, path):
