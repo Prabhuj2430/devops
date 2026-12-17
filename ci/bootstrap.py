@@ -75,7 +75,7 @@ def sonar():
     def api(path, data=None):
         return request(url, path, "admin", credentials["sonar"], data)
 
-    project = "devops-poc-demo-api"
+    project = "devops-poc-store"
     if not api(f"/api/projects/search?projects={project}")["components"]:
         api("/api/projects/create", {"project": project, "name": "Demo API",
                                      "visibility": "private"})
@@ -85,10 +85,18 @@ def sonar():
         api("/api/qualitygates/create", {"name": gate_name})
     conditions = api("/api/qualitygates/show?" +
                      urllib.parse.urlencode({"name": gate_name}))["conditions"]
-    for metric, operator, threshold in (("coverage", "LT", "80"),
-                                        ("bugs", "GT", "0"),
-                                        ("vulnerabilities", "GT", "0"),
-                                        ("duplicated_lines_density", "GT", "3")):
+    for metric, operator, threshold in (
+            ("coverage", "LT", "80"),
+            ("new_coverage", "LT", "80"),
+            ("bugs", "GT", "0"),
+            ("vulnerabilities", "GT", "0"),
+            ("duplicated_lines_density", "GT", "3"),
+            ("new_duplicated_lines_density", "GT", "3"),
+            ("new_security_hotspots_reviewed", "LT", "100"),
+            ("new_violations", "GT", "0"),
+            ("new_reliability_rating", "GT", "1"),
+            ("new_security_rating", "GT", "1"),
+            ("new_maintainability_rating", "GT", "1")):
         if not any(condition["metric"] == metric for condition in conditions):
             api("/api/qualitygates/create_condition", {
                 "gateName": gate_name, "metric": metric,
@@ -96,12 +104,16 @@ def sonar():
     api("/api/qualitygates/select", {"projectKey": project, "gateName": gate_name})
     token_file = STATE / "sonar-token"
     existing = token_file.read_text().strip()
-    if not existing or not request(url, "/api/authentication/validate", existing, "")["valid"]:
+    scope_file = STATE / "sonar-token-project"
+    scope_matches = scope_file.is_file() and scope_file.read_text().strip() == project
+    if (not existing or not scope_matches
+            or not request(url, "/api/authentication/validate", existing, "")["valid"]):
         token = api("/api/user_tokens/generate", {
             "name": f"jenkins-{int(time.time())}", "type": "PROJECT_ANALYSIS_TOKEN",
             "projectKey": project})["token"]
         save(token_file, token)
         token_file.chmod(0o644)
+        save(scope_file, project)
     print("SonarQube project, analysis token and blocking quality gate are ready.")
 
 
@@ -118,7 +130,7 @@ def jenkins():
         except urllib.error.HTTPError as error:
             if error.code not in (401, 403, 404, 503):
                 raise
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
             if attempt == 119:
                 raise
         time.sleep(2)
@@ -138,7 +150,7 @@ def trigger():
     with opener.open(req, timeout=30) as response:
         crumb = json.load(response)
     headers[crumb["crumbRequestField"]] = crumb["crumb"]
-    req = urllib.request.Request(base + "/job/demo-api-cicd/build",
+    req = urllib.request.Request(base + "/job/store-cicd/build",
                                  data=b"", headers=headers)
     with opener.open(req, timeout=30) as response:
         print(f"Build queued: {response.headers['Location']}")

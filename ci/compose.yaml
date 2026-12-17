@@ -33,6 +33,7 @@ services:
       - agent-bootstrap:/bootstrap:ro
       - agent-work:/home/jenkins/agent
       - maven-cache:/root/.m2
+      - npm-cache:/root/.npm
       - ${DOCKER_SOCKET:?Run make ci-up}:/var/run/docker.sock
       - ../.local/ci/kube:/run/kube:ro
     networks:
@@ -102,6 +103,7 @@ volumes:
   agent-bootstrap:
   agent-work:
   maven-cache:
+  npm-cache:
   sonar-data:
   sonar-extensions:
   sonar-db:

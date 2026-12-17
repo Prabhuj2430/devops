@@ -47,14 +47,18 @@ if (existing) {
     store.addCredentials(domain, sonar)
 }
 
-def job = jenkins.getItem('demo-api-cicd')
+def legacyJob = jenkins.getItem('demo-api-cicd')
+if (legacyJob != null) {
+    legacyJob.setDisabled(true)
+}
+def job = jenkins.getItem('store-cicd')
 if (job == null) {
-    job = jenkins.createProject(WorkflowJob, 'demo-api-cicd')
+    job = jenkins.createProject(WorkflowJob, 'store-cicd')
 }
 def scm = new GitSCM(
         [new UserRemoteConfig('https://github.com/Prabhuj2430/devops.git', null, null, null)],
         [new BranchSpec('*/main')], false, [], null, null, [])
 job.setDefinition(new CpsScmFlowDefinition(scm, 'Jenkinsfile'))
-job.setDescription('Local POC: lint, tests, Sonar, immutable image, dev/test QA, approvals for pre-prod/prod.')
+job.setDescription('Storefront POC: lint, tests, Sonar, immutable microservice images, dev/test QA and gated pre-prod/prod.')
 job.save()
 jenkins.save()

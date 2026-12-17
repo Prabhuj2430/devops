@@ -1,0 +1,35 @@
+server:
+  port: ${PORT:8080}
+spring:
+  application:
+    name: catalog
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER:store}
+    password: ${DB_PASSWORD}
+  sql:
+    init:
+      mode: always
+app:
+  environment: ${APP_ENV:local}
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  info:
+    env:
+      enabled: true
+    build:
+      enabled: true
+info:
+  build:
+    version: ${APP_VERSION:1.0.0}
+  app:
+    name: ${spring.application.name}
+    environment: ${APP_ENV:local}
+    version: ${APP_VERSION:1.0.0}

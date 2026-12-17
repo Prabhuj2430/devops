@@ -59,67 +59,52 @@ There is no LoadBalancer integration or ingress controller yet.
 CPU/memory charts require a metrics provider, which is intentionally deferred
 to the observability stage.
 
-## Stage 1: Spring Boot application and manual deployment
+## Storefront: three-tier ecommerce POC
 
-`apps/demo-api` uses Java 21, Spring Boot 3.5.16, and Maven. It has no database
-or external dependencies at runtime. Two replicas run in the `demo` namespace,
-with health probes, resource limits, a non-root container, and rolling updates.
+The GitHub/Jenkins release deploys `apps/store-services` and `apps/store-web`.
+`apps/demo-api` and its `demo` namespace are retained as the earlier manual
+learning example; the ecommerce pipeline no longer builds or promotes it.
 
-Builds run the application tests inside a multi-stage Docker build, so host
-Java/Maven installations are optional:
+| Tier | Workload | Responsibility |
+| --- | --- | --- |
+| Web | React + TypeScript storefront served by Nginx | Product browsing, account forms, cart, order history and checkout UI |
+| API | `identity`, `catalog`, `cart`, `checkout` Spring Boot services | Authentication, product catalog, cart ownership, orders and simulated payments |
+| Data | PostgreSQL StatefulSet in each environment | Persistent local data; service-owned `identity`, `catalog`, `cart`, and `orders` schemas |
 
-```sh
-make app-build
-make app-deploy
-make app-forward
-```
+Nginx serves the frontend and reverse-proxies same-origin `/api/*` requests
+to the relevant Kubernetes service. Login and protected operations use
+short-lived signed bearer tokens; passwords are stored as BCrypt hashes.
+Database passwords and signing keys are random, unique per environment and
+kept in ignored `.local/ci/` state / Kubernetes Secrets, never in Git.
 
-`app-deploy` requires an existing image from `app-build`; it loads that image
-into the kind nodes without a registry. `app-forward` stays in the foreground
-and binds only to localhost. In another terminal:
+Checkout accepts demo approval/decline only. **It does not collect card
+details or contact a payment provider.** This is a local learning example,
+not a real shop or production-ready authentication/payment system.
 
-```sh
-curl http://localhost:8081/api/hello
-curl http://localhost:8081/actuator/health
-curl http://localhost:8081/actuator/info
-make app-status
-```
-
-The greeting includes the application version, environment, and pod hostname,
-so you can see which release and replica answered. In Headlamp, select the
-`demo` namespace and inspect Deployments, Pods, Services, and ConfigMaps.
-Port-forwarding connects to one pod, not a load-balanced set of replicas;
-restart it if that pod is replaced during a rollout.
-If the port-forward is already running, use it rather than starting another.
-
-With Java 21 and Maven installed, `make app-test` runs the same tests locally.
-Configuration comes from `demo-api-config`; after changing its values, apply
-the ConfigMap and restart the deployment to refresh the pods' environment.
-
-### Manual release practice
-
-Use a **new version for every code change**. The build argument sets both the
-Maven application version and Docker tag:
+Start the app by running the CI pipeline; it provisions the PostgreSQL
+StatefulSets and deploys a single digest-pinned release to `dev` and `test`.
+After approving the pre-prod and prod gates, all environments have an
+independent database, application services, and frontend. PostgreSQL uses
+the kind default local-path StorageClass (1 GiB per environment).
 
 ```sh
-make app-build APP_VERSION=0.1.1
-make app-deploy APP_VERSION=0.1.1
-kubectl --context kind-devops-poc -n demo rollout history deployment/demo-api
+kubectl --context kind-devops-poc -n dev port-forward --address 127.0.0.1 service/store-web 8081:80
 ```
 
-Reusing a tag with `IfNotPresent` can run an old cached image, and applying the
-same image tag does not trigger a new rollout. Always pass the same version
-to build and deploy. Old images remain on the nodes for rollback:
+Open http://localhost:8081. In Headlamp, select an environment namespace
+(`dev`, `test`, `pre-prod`, or `prod`) to inspect its web, microservice, and
+database workloads. Logs are available with:
 
 ```sh
-kubectl --context kind-devops-poc -n demo rollout undo deployment/demo-api
-kubectl --context kind-devops-poc -n demo rollout status deployment/demo-api
+kubectl --context kind-devops-poc -n dev logs -l app=checkout --all-containers=true
+kubectl --context kind-devops-poc -n dev get pods,pvc,services
 ```
 
-Rollback requires a previous deployment revision. The first deployment has
-nothing to roll back to.
+Database schemas are isolated by service and database by environment, but the
+local services share one PostgreSQL server/role per environment to keep this
+POC small. This is not a hardened per-service database boundary.
 
-## Stage 2: Jenkins CI/CD and environment promotion
+## Jenkins CI/CD and environment promotion
 
 Source: https://github.com/Prabhuj2430/devops, branch `main`.
 
@@ -128,15 +113,15 @@ GitHub main -> Jenkins controller (0 executors)
                         |
                  Docker agent (1 executor)
                         |
-  lint -> unit/API tests + coverage -> Sonar quality gate
+  lint -> Java + web tests / coverage -> Sonar quality gate
                         |
-               build + push image once
+          build + push 5 images once by release
                         |
-    dev + QA -> test + QA -> approval -> pre-prod + QA
-                                            |
-                                        approval
-                                            |
-                                      prod + QA
+    dev + checkout QA -> test + QA -> approval -> pre-prod + QA
+                                                  |
+                                              approval
+                                                  |
+                                            prod + QA
 ```
 
 Jenkins, its one persistent inbound agent, SonarQube, PostgreSQL, and a private
@@ -159,8 +144,8 @@ make ci-build
 
 | UI | URL | Login |
 | --- | --- | --- |
-| Jenkins | http://localhost:8090/job/demo-api-cicd/ | `admin`, password from `make ci-credentials` |
-| SonarQube | http://localhost:9000/dashboard?id=devops-poc-demo-api | `admin`, password from `make ci-credentials` |
+| Jenkins | http://localhost:8090/job/store-cicd/ | `admin`, password from `make ci-credentials` |
+| SonarQube | http://localhost:9000/dashboard?id=devops-poc-store | `admin`, password from `make ci-credentials` |
 | Headlamp | http://localhost:8080 | `make token` |
 
 All published ports bind to localhost. Credentials are randomly generated,
@@ -174,24 +159,24 @@ on each controller startup; manage those settings in `ci/jenkins/init.groovy`.
 **24 hours**. Run it again before building after that period, or after
 recreating the kind cluster. The agent is not given your admin kubeconfig.
 The admin bootstrap configures kind's containerd registry mirror so node pulls
-of `localhost:5001/demo-api` resolve to the registry container. Registry data
+of `localhost:5001/store-*` resolve to the registry container. Registry data
 persists in a Docker volume.
 
 ### Pipeline gates and environments
 
 | Stage | What blocks promotion |
 | --- | --- |
-| Lint | Maven Checkstyle violations, including test sources |
-| Unit/API tests | Failing JUnit tests; JaCoCo line coverage below 80% |
+| Lint | Maven Checkstyle or ESLint violations |
+| Unit/API tests | Failing Java or frontend tests; JaCoCo line coverage below 80% |
 | Sonar | Analysis failure, timeout, or failing quality gate |
 | Build/publish | Docker build or registry push failure |
 | Every deployment | Rollout failure or timeout |
 | Every environment's QA | API identity/version, build info, probes, or exposure assertions fail |
 | Pre-prod / prod | Explicit approval from the Jenkins `admin` account |
 
-Sonar's `Local POC` gate requires overall coverage >=80%, no bugs or
-vulnerabilities, and duplicated lines <=3%. The generated application launcher
-is excluded from coverage in both Sonar and JaCoCo; application logic is not.
+Sonar's `Local POC` gate requires overall and new-code coverage >=80%, no bugs
+or vulnerabilities, no new violations, A-rated new code reliability/security/
+maintainability, reviewed new security hotspots, and duplicated lines <=3%.
 Test and coverage reports are available on the Jenkins build.
 The automated QA is HTTP/API regression testing, not browser UI or load tests.
 
@@ -200,10 +185,11 @@ The automated QA is HTTP/API regression testing, not browser UI or load tests.
 | `dev` | 1 | Automatic after quality gates |
 | `test` | 1 | Automatic after dev QA |
 | `pre-prod` | 1 | Manual approval, then automated QA |
-| `prod` | 2 | Manual approval, then automated QA |
+| `prod` | 1 | Manual approval, then automated QA |
 
-The pipeline creates versions such as `0.1.12-abcd1234`, pushes a unique image
-tag, and deploys the **same registry digest** everywhere. It never rebuilds
+The pipeline creates versions such as `0.2.12-abcd1234`, pushes unique image
+tags for the frontend and four services, then deploys the **same five image
+digests** everywhere. It never rebuilds
 between environments. A failed gate stops subsequent promotion; it does not
 silently revert an environment. The original `demo` namespace remains intact
 as the earlier manual playground.
@@ -218,16 +204,16 @@ Inspect an environment in Headlamp or with:
 ```sh
 make ci-status
 kubectl --context kind-devops-poc -n dev get pods
-kubectl --context kind-devops-poc -n test port-forward --address 127.0.0.1 service/demo-api 8082:80
-curl http://localhost:8082/api/hello
+kubectl --context kind-devops-poc -n test port-forward --address 127.0.0.1 service/store-web 8082:80
+curl http://localhost:8082/api/products
 ```
 
 For a manual rollback after a prior release:
 
 ```sh
-kubectl --context kind-devops-poc -n prod rollout history deployment/demo-api
-kubectl --context kind-devops-poc -n prod rollout undo deployment/demo-api
-kubectl --context kind-devops-poc -n prod rollout status deployment/demo-api
+kubectl --context kind-devops-poc -n prod rollout history deployment/store-web
+kubectl --context kind-devops-poc -n prod rollout undo deployment/store-web
+kubectl --context kind-devops-poc -n prod rollout status deployment/store-web
 ```
 
 Old registry images are retained. Rollback needs an existing previous revision;

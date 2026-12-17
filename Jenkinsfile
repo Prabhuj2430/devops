@@ -13,7 +13,8 @@ pipeline {
     environment {
         KUBECONFIG = '/run/kube/config'
         SONAR_HOST_URL = 'http://sonar:9000'
-        APP_DIR = 'apps/demo-api'
+        STORE_SERVICES = 'apps/store-services'
+        STORE_WEB = 'apps/store-web'
     }
     stages {
         stage('Checkout') {
@@ -28,26 +29,37 @@ pipeline {
         stage('Release identity') {
             steps {
                 script {
-                    env.RELEASE_VERSION = "0.1.${env.BUILD_NUMBER}-${env.GIT_COMMIT.take(8)}"
-                    env.IMAGE_TAG = "localhost:5001/demo-api:${env.RELEASE_VERSION}"
+                    env.RELEASE_VERSION = "0.2.${env.BUILD_NUMBER}-${env.GIT_COMMIT.take(8)}"
                     currentBuild.description = env.RELEASE_VERSION
                 }
                 sh 'mkdir -p reports'
             }
         }
+        stage('Install web dependencies') {
+            steps {
+                sh 'npm ci --prefix "$STORE_WEB" --cache "$HOME/.npm"'
+            }
+        }
         stage('Lint') {
             steps {
-                sh 'mvn -B -q -f "$APP_DIR/pom.xml" validate'
+                sh '''
+                    mvn -B -q -f "$STORE_SERVICES/pom.xml" validate
+                    npm run lint --prefix "$STORE_WEB"
+                '''
             }
         }
         stage('Unit and API tests + coverage') {
             steps {
-                sh 'mvn -B -q -f "$APP_DIR/pom.xml" -Drevision="$RELEASE_VERSION" clean verify'
+                sh '''
+                    mvn -B -q -f "$STORE_SERVICES/pom.xml" \
+                      -Drevision="$RELEASE_VERSION" clean verify
+                    npm test --prefix "$STORE_WEB" -- --run
+                '''
             }
             post {
                 always {
-                    junit 'apps/demo-api/target/surefire-reports/*.xml'
-                    archiveArtifacts artifacts: 'apps/demo-api/target/site/jacoco/**', allowEmptyArchive: true
+                    junit 'apps/store-services/**/target/surefire-reports/*.xml'
+                    archiveArtifacts artifacts: 'apps/store-services/**/target/site/jacoco/**,apps/store-web/coverage/**', allowEmptyArchive: true
                 }
             }
         }
@@ -55,10 +67,10 @@ pipeline {
             steps {
                 withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
                     sh '''
-                        mvn -B -q -f "$APP_DIR/pom.xml" \
+                        mvn -B -q -f "$STORE_SERVICES/pom.xml" \
                           -Drevision="$RELEASE_VERSION" \
                           org.sonarsource.scanner.maven:sonar-maven-plugin:5.3.0.6276:sonar \
-                          -Dsonar.projectKey=devops-poc-demo-api \
+                          -Dsonar.projectKey=devops-poc-store \
                           -Dsonar.host.url="$SONAR_HOST_URL" \
                           -Dsonar.qualitygate.wait=true \
                           -Dsonar.qualitygate.timeout=300
@@ -69,32 +81,51 @@ pipeline {
         stage('Build and publish once') {
             steps {
                 sh '''
-                    docker build --build-arg APP_VERSION="$RELEASE_VERSION" \
-                      -t "$IMAGE_TAG" "$APP_DIR"
-                    docker push "$IMAGE_TAG"
+                    set -euo pipefail
+                    for service in identity catalog cart checkout; do
+                      image="localhost:5001/store-${service}:$RELEASE_VERSION"
+                      docker build \
+                        --file "$STORE_SERVICES/Dockerfile" \
+                        --build-arg "SERVICE=$service" \
+                        --build-arg "APP_VERSION=$RELEASE_VERSION" \
+                        --tag "$image" .
+                      docker push "$image"
+                    done
+                    image="localhost:5001/store-web:$RELEASE_VERSION"
+                    docker build --file "$STORE_WEB/Dockerfile" --tag "$image" "$STORE_WEB"
+                    docker push "$image"
                 '''
                 script {
-                    env.RELEASE_IMAGE = sh(
-                        script: 'docker image inspect "$IMAGE_TAG" --format \'{{index .RepoDigests 0}}\'',
-                        returnStdout: true
-                    ).trim()
-                    if (!env.RELEASE_IMAGE.startsWith('localhost:5001/demo-api@sha256:')) {
-                        error('Published image did not resolve to the expected registry digest')
+                    def images = [:]
+                    ['identity', 'catalog', 'cart', 'checkout', 'web'].each { service ->
+                        def repository = "localhost:5001/store-${service}"
+                        def tag = "${repository}:${env.RELEASE_VERSION}"
+                        def digest = sh(
+                            script: "docker image inspect '${tag}' --format '{{index .RepoDigests 0}}'",
+                            returnStdout: true
+                        ).trim()
+                        if (!digest.startsWith("${repository}@sha256:")) {
+                            error("Published image for ${service} did not resolve to the expected registry digest")
+                        }
+                        images["store-${service}"] = digest
                     }
+                    writeFile file: 'reports/store-images.json',
+                        text: groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(images)) + '\n'
+                    env.STORE_IMAGES_MANIFEST = "${env.WORKSPACE}/reports/store-images.json"
                 }
-                sh 'printf "%s\\n" "$RELEASE_VERSION" "$RELEASE_IMAGE" > reports/release.txt'
+                sh 'printf "%s\\n" "$RELEASE_VERSION" > reports/release.txt'
             }
         }
         stage('Deploy dev + smoke QA') {
             steps {
-                sh 'bash ci/deploy.sh dev "$RELEASE_IMAGE" "$RELEASE_VERSION"'
-                sh 'bash ci/qa.sh dev "$RELEASE_VERSION"'
+                sh 'bash ci/deploy-store.sh dev "$RELEASE_VERSION" "$STORE_IMAGES_MANIFEST"'
+                sh 'bash ci/qa-store.sh dev "$RELEASE_VERSION"'
             }
         }
         stage('Deploy test + automated QA') {
             steps {
-                sh 'bash ci/deploy.sh test "$RELEASE_IMAGE" "$RELEASE_VERSION"'
-                sh 'bash ci/qa.sh test "$RELEASE_VERSION"'
+                sh 'bash ci/deploy-store.sh test "$RELEASE_VERSION" "$STORE_IMAGES_MANIFEST"'
+                sh 'bash ci/qa-store.sh test "$RELEASE_VERSION"'
             }
         }
         stage('Approve pre-prod') {
@@ -106,8 +137,8 @@ pipeline {
         }
         stage('Deploy pre-prod + QA') {
             steps {
-                sh 'bash ci/deploy.sh pre-prod "$RELEASE_IMAGE" "$RELEASE_VERSION"'
-                sh 'bash ci/qa.sh pre-prod "$RELEASE_VERSION"'
+                sh 'bash ci/deploy-store.sh pre-prod "$RELEASE_VERSION" "$STORE_IMAGES_MANIFEST"'
+                sh 'bash ci/qa-store.sh pre-prod "$RELEASE_VERSION"'
             }
         }
         stage('Approve prod') {
@@ -119,8 +150,8 @@ pipeline {
         }
         stage('Deploy prod + smoke QA') {
             steps {
-                sh 'bash ci/deploy.sh prod "$RELEASE_IMAGE" "$RELEASE_VERSION"'
-                sh 'bash ci/qa.sh prod "$RELEASE_VERSION"'
+                sh 'bash ci/deploy-store.sh prod "$RELEASE_VERSION" "$STORE_IMAGES_MANIFEST"'
+                sh 'bash ci/qa-store.sh prod "$RELEASE_VERSION"'
             }
         }
     }

@@ -10,7 +10,7 @@ APP_IMAGE := devops-poc/demo-api:$(APP_VERSION)
 APP_DIR := apps/demo-api
 CI_COMPOSE := docker compose --env-file .local/ci/runtime.env -f ci/compose.yaml
 
-.PHONY: help up cluster ui token status down app-test app-build app-deploy app-forward app-status app-logs ci-up ci-down ci-status ci-logs ci-credentials ci-build
+.PHONY: help up cluster ui token status down app-test app-build app-deploy app-forward app-status app-logs ci-up ci-down ci-status ci-logs ci-credentials ci-build store-forward
 
 help:
 	@printf '%s\n' \
@@ -29,7 +29,8 @@ help:
 	  'make ci-credentials  Show local Jenkins and SonarQube logins' \
 	  'make ci-status    Show CI containers and environment deployments' \
 	  'make ci-logs      Follow CI container logs' \
-	  'make ci-down      Stop CI containers, keeping their data'
+	  'make ci-down      Stop CI containers, keeping their data' \
+	  'make store-forward  Serve the ecommerce app at http://localhost:8081 (foreground)'
 
 up: cluster
 	@$(MAKE) --no-print-directory ui
@@ -96,10 +97,13 @@ ci-credentials:
 
 ci-status:
 	$(CI_COMPOSE) ps
-	@for env in dev test pre-prod prod; do $(KUBECTL) -n $$env get deployments; done
+	@for env in dev test pre-prod prod; do $(KUBECTL) -n $$env get deployments,statefulsets,pods,pvc,services; done
 
 ci-logs:
 	$(CI_COMPOSE) logs --tail=80 -f
 
 ci-down:
 	$(CI_COMPOSE) down
+
+store-forward:
+	$(KUBECTL) -n dev port-forward --address 127.0.0.1 service/store-web 8081:80
