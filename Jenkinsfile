@@ -2,6 +2,7 @@ pipeline {
     agent { label 'docker-agent' }
     options {
         disableConcurrentBuilds()
+        skipDefaultCheckout(true)
         timestamps()
         buildDiscarder(logRotator(numToKeepStr: '15'))
         timeout(time: 4, unit: 'HOURS')
@@ -15,6 +16,15 @@ pipeline {
         APP_DIR = 'apps/demo-api'
     }
     stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                script {
+                    def revision = checkout scm
+                    env.GIT_COMMIT = revision.GIT_COMMIT
+                }
+            }
+        }
         stage('Release identity') {
             steps {
                 script {

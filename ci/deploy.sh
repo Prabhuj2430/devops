@@ -18,7 +18,7 @@ kube=(kubectl --context "$context" --namespace "$environment" --request-timeout=
 
 # Client-side conversion preserves the application's probes, limits and security settings.
 manifest=$(
-  "${kube[@]}" create --dry-run=client --validate=false \
+  kubectl --context "$context" --request-timeout=30s create --dry-run=client --validate=false \
     -f "$root/apps/demo-api/k8s/deployment.yaml" \
     -f "$root/apps/demo-api/k8s/configmap.yaml" \
     -f "$root/apps/demo-api/k8s/service.yaml" -o json |
