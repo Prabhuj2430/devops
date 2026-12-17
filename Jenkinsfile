@@ -82,6 +82,7 @@ pipeline {
         stage('Build and publish once') {
             steps {
                 sh '''
+                    #!/bin/bash
                     set -euo pipefail
                     for service in identity catalog cart checkout; do
                       image="localhost:5001/store-${service}:$RELEASE_VERSION"
