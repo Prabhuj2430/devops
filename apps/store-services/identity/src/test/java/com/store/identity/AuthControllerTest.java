@@ -43,4 +43,17 @@ class AuthControllerTest {
                         .content("{\"email\":null,\"password\":null}"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void loginReturnsTokenAndEmail() throws Exception {
+        when(authService.login(anyString(), anyString()))
+                .thenReturn(new AuthService.AuthResponse("signed-token", "person@example.com"));
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"person@example.com\",\"password\":\"password123\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").value("signed-token"))
+                .andExpect(jsonPath("$.email").value("person@example.com"));
+    }
 }

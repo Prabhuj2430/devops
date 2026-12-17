@@ -1,4 +1,4 @@
-package com.store.checkout;
+package com.store.security;
 
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -11,15 +11,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-@Component
-public class JwtAuthenticationFilter extends OncePerRequestFilter {
+public abstract class JwtAuthenticationFilter extends OncePerRequestFilter {
     public static final String EMAIL_ATTRIBUTE = "authenticatedEmail";
     private final SecretKey signingKey;
 
-    public JwtAuthenticationFilter(@Value("${JWT_SECRET}") String secret) {
+    protected JwtAuthenticationFilter(@Value("${JWT_SECRET}") String secret) {
         byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (secret.length() < 32 || secretBytes.length < 32) {
             throw new IllegalStateException("JWT_SECRET must contain at least 32 characters");
@@ -28,11 +26,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return !path.equals("/api/checkout") && !path.equals("/api/orders")
-                && !path.startsWith("/api/orders/");
-    }
+    protected abstract boolean shouldNotFilter(HttpServletRequest request);
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,

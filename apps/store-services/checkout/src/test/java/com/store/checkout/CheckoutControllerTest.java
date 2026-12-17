@@ -1,5 +1,7 @@
 package com.store.checkout;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.store.security.JwtAuthenticationFilter;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -15,6 +17,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(value = CheckoutController.class, properties = "JWT_SECRET=test-secret-with-at-least-thirty-two-bytes")
@@ -90,5 +93,12 @@ class CheckoutControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].productId").value(2))
                 .andExpect(jsonPath("$.paymentMethod").value("DEMO_APPROVED"));
+    }
+
+    @Test
+    void rejectsRequestsWithoutAnAuthenticatedEmail() {
+        CheckoutController controller = new CheckoutController(checkoutService);
+
+        assertThrows(IllegalStateException.class, () -> controller.orders(new MockHttpServletRequest()));
     }
 }

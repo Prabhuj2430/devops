@@ -97,10 +97,14 @@ def sonar():
             ("new_reliability_rating", "GT", "1"),
             ("new_security_rating", "GT", "1"),
             ("new_maintainability_rating", "GT", "1")):
-        if not any(condition["metric"] == metric for condition in conditions):
+        condition = next((item for item in conditions if item["metric"] == metric), None)
+        if condition is None:
             api("/api/qualitygates/create_condition", {
                 "gateName": gate_name, "metric": metric,
                 "op": operator, "error": threshold})
+        elif condition["op"] != operator or condition.get("error") != threshold:
+            api("/api/qualitygates/update_condition", {
+                "id": condition["id"], "op": operator, "error": threshold})
     api("/api/qualitygates/select", {"projectKey": project, "gateName": gate_name})
     token_file = STATE / "sonar-token"
     existing = token_file.read_text().strip()

@@ -1,5 +1,6 @@
 package com.store.checkout;
 
+import com.store.security.JwtAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;

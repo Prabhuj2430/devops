@@ -1,5 +1,6 @@
 package com.store.cart;
 
+import com.store.security.JwtAuthenticationFilter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -36,7 +37,7 @@ public class CartController {
 
     @DeleteMapping("/items/{productId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void removeItem(@PathVariable long productId, HttpServletRequest request) {
+    public void removeItem(@PathVariable("productId") long productId, HttpServletRequest request) {
         cartService.removeItem(email(request), productId);
     }
 

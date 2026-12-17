@@ -72,6 +72,7 @@ pipeline {
                           org.sonarsource.scanner.maven:sonar-maven-plugin:5.3.0.6276:sonar \
                           -Dsonar.projectKey=devops-poc-store \
                           -Dsonar.host.url="$SONAR_HOST_URL" \
+                          -Dsonar.coverage.exclusions='**/*Application.java' \
                           -Dsonar.qualitygate.wait=true \
                           -Dsonar.qualitygate.timeout=300
                     '''

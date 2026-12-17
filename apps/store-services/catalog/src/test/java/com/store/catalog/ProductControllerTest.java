@@ -7,12 +7,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.sql.ResultSet;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(ProductController.class)
@@ -27,9 +29,19 @@ class ProductControllerTest {
     @Test
     void returnsProductsWithDecimalPriceAndImage() throws Exception {
         when(jdbcTemplate.query(org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<Product>>any()))
-                .thenReturn(List.of(new Product(1, "Headphones", "Wireless", new BigDecimal("19.95"),
-                        "🎧", "Electronics", 8)));
+                org.mockito.ArgumentMatchers.<RowMapper<Product>>any()))
+                .thenAnswer(invocation -> {
+                    RowMapper<Product> mapper = invocation.getArgument(1);
+                    ResultSet row = org.mockito.Mockito.mock(ResultSet.class);
+                    when(row.getLong("id")).thenReturn(1L);
+                    when(row.getString("name")).thenReturn("Headphones");
+                    when(row.getString("description")).thenReturn("Wireless");
+                    when(row.getBigDecimal("price")).thenReturn(new BigDecimal("19.95"));
+                    when(row.getString("image")).thenReturn("🎧");
+                    when(row.getString("category")).thenReturn("Electronics");
+                    when(row.getInt("stock")).thenReturn(8);
+                    return List.of(mapper.mapRow(row, 0));
+                });
 
         mockMvc.perform(get("/api/products"))
                 .andExpect(status().isOk())

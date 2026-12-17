@@ -71,6 +71,9 @@ learning example; the ecommerce pipeline no longer builds or promotes it.
 | API | `identity`, `catalog`, `cart`, `checkout` Spring Boot services | Authentication, product catalog, cart ownership, orders and simulated payments |
 | Data | PostgreSQL StatefulSet in each environment | Persistent local data; service-owned `identity`, `catalog`, `cart`, and `orders` schemas |
 
+Cart and checkout share the `security` module for JWT validation while defining
+their own protected routes.
+
 Nginx serves the frontend and reverse-proxies same-origin `/api/*` requests
 to the relevant Kubernetes service. Login and protected operations use
 short-lived signed bearer tokens; passwords are stored as BCrypt hashes.
