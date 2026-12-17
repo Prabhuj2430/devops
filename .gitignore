@@ -1,0 +1,12 @@
+**/target/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+.local/
+.idea/
+*.iml
+reports/
+__pycache__/
+*.pyc

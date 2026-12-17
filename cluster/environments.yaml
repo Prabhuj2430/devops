@@ -1,0 +1,25 @@
+# Administrator bootstrap only. Applying these does not change namespace labels.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jenkins
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: test
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pre-prod
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: prod
